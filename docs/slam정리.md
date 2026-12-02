@@ -10,7 +10,7 @@
 2. **자동 지도 생성과 자율 탐색** (3장): Auto SLAM 구성 요소, 탐색 방식과 구현체 비교, Frontier 탐색 원리, 매핑 자동화
 3. **프로젝트 적용** (4~7장): 현재 센서·시뮬레이션 환경 분석, 재사용 구현체 선정과 아키텍처, 검증 계획, 개발 단계
 
-4장의 환경 정보는 `waffle-mpx-lyrical` 저장소(`~/waffle_mpx`)의 코드(`sim/ros_io.py`, `sim/scene.py`, `turtlebot3_2d.lua`, `nav2.yaml`, `robot.launch.py`, `navigation.launch.py`)와 README를 직접 읽고 정리했습니다. LogiCat `src/`는 이 저장소에서 실물 로봇 부분만 옮겨 온 상태라, **Cartographer 패키지와 Isaac 인터페이스(`sim/`)가 아직 없습니다**(4.2절). 외부 탐색 구현체 정보는 각 저장소 공개 정보 기준이며, 이 PC(ROS 2 Lyrical)에서 빌드·실행은 아직 확인하지 않았습니다.
+4장의 환경 정보는 `waffle-mpx-lyrical` 저장소(`~/waffle_mpx`)의 코드(`sim/ros_io.py`, `sim/scene.py`, `turtlebot3_2d.lua`, `nav2.yaml`, `robot.launch.py`, `navigation.launch.py`)와 README를 직접 읽고 정리했습니다. LogiCat `src/`는 이 저장소에서 실물 로봇 부분만 옮겨 온 상태였고, 이후 Cartographer 패키지를 복사하고 `slam_navigation.launch.py`를 추가했습니다. **Isaac 인터페이스(`sim/`)는 아직 없습니다**(4.2절). 외부 탐색 구현체 정보는 각 저장소 공개 정보 기준이며, 이 PC(ROS 2 Lyrical)에서 빌드·실행은 아직 확인하지 않았습니다.
 
 ## 한눈에 보기
 
@@ -18,19 +18,19 @@
 
 | 구성 요소 | 선정 | 방식 |
 |---|---|---|
-| SLAM | **Cartographer 2D** (2D LiDAR + 휠 오도메트리) | 재사용. `waffle_mpx`에 설정돼 있고 Isaac 6.1에서 지도 저장까지 확인됨. LogiCat `src/`로 패키지를 옮기고 설정값만 조정 |
+| SLAM | **Cartographer 2D** (2D LiDAR + 휠 오도메트리) | 재사용. `waffle_mpx`에 설정돼 있고 Isaac 6.1에서 지도 저장까지 확인됨. LogiCat `src/`로 옮김. 설정값만 조정 |
 | SLAM 비교 대상 | SLAM Toolbox | 비교 실험(EXP-02)에만 사용. 주 경로에는 넣지 않음 |
 | 주행 | **Nav2** (기존 `nav2.yaml`, MPPI) | 재사용. 탐색 중에는 AMCL·map_server 없이 실행하는 launch만 신규 |
 | 자율 탐색 | **`explore_lite`** (m-explore-ros2, Frontier 기반) | 재사용(소스 빌드). 안 맞으면 `frontier_exploration_ros2` 또는 같은 알고리즘으로 자체 구현 |
 | 지도 저장 | `map_saver_cli` + Cartographer `/write_state` | 재사용 |
 | 평가 | `evo` (ATE/RPE) + 커버리지 스크립트 | 재사용 + 신규 스크립트 |
 | Auto SLAM Manager | 센서·TF 검사 → SLAM 기동·검증 → 탐색 → 저장 → 평가 | **신규** |
-| Mission Manager | 탐색과 VLA 집기 작업 전환 | **신규** |
-| D435 카메라 | SLAM에는 쓰지 않음. 장애물 층(nvblox)과 물체 인식 | 재사용 |
+| 후속 조작 계층 | 현재 Auto SLAM 범위 밖 | 보류 |
+| D435 카메라 | 현재 LiDAR 전용 SLAM에는 사용하지 않음 | 보류 |
 
 **SLAM 엔진 결정**: 프로젝트 계획서([turtlebot3_physical_ai_project.md](turtlebot3_physical_ai_project.md))에는 "SLAM Toolbox 우선 검토"로 적혀 있고 LogiCat `src/`에도 `slam_toolbox.yaml`이 있지만, 이 문서는 **Cartographer를 주 SLAM으로 확정**합니다. 근거와 감수할 비용은 5.2절에 있습니다.
 
-**첫 목표**: Cartographer 패키지를 LogiCat으로 옮겨 빌드하고, Cartographer 실시간 `/map` 위에서 Nav2 주행(SLAM 모드)을 검증. 탐색은 그다음입니다.
+**첫 목표**: `slam_navigation.launch.py`로 Cartographer 실시간 `/map` 위에서 Nav2 주행(SLAM 모드)을 검증. 탐색은 그다음입니다.
 
 ---
 
@@ -306,7 +306,7 @@ ROS 2 + Nav2와 바로 연동되는 공개 구현체를 비교했습니다. Nav2
 | -1 | 미지(unknown) |
 | 0~100 | 점유 확률(%) |
 
-map_server가 내는 저장 지도는 0과 100만 쓰지만, **Cartographer의 occupancy grid 노드는 중간 확률값을 그대로 발행합니다.** 따라서 free와 occupied를 임계값으로 나눠야 합니다. 예를 들어 저장 지도 설정(`free_thresh 0.196`, `occupied_thresh 0.65`)에 맞춰 0 ≤ 값 < 20을 free, 값 > 65를 occupied로 봅니다. free를 "값이 정확히 0"으로 판정하는 코드에 Cartographer 지도를 그대로 넣으면 frontier가 거의 잡히지 않을 수 있습니다.
+map_server가 내는 저장 지도는 0과 100만 쓰지만, **Cartographer의 occupancy grid 노드는 중간 확률값을 그대로 발행합니다.** 따라서 free와 occupied를 임계값으로 나눠야 합니다. 예를 들어 저장 지도 설정(`free_thresh 0.196`, `occupied_thresh 0.65`)에 맞춰 0 ≤ 값 < 20을 free, 값 > 65를 occupied로 봅니다. free를 "값이 정확히 0"으로 판정하는 코드에 Cartographer 지도를 그대로 넣으면 frontier가 잡히지 않습니다. 시험에서 Cartographer `/map`의 free 셀은 모두 1~64였고 값 0인 셀은 하나도 없었습니다. `explore_lite`가 이렇게 판정합니다(5.3절).
 
 Frontier는 free 셀 중 이웃에 unknown 셀이 있는 셀입니다(Yamauchi, 1997).
 
@@ -436,7 +436,7 @@ frontier가 없다고 바로 "완료"는 아닙니다. 도달 못 하는 frontie
 | `TIMEOUT` | 전체 제한 시간 초과 |
 | `STALLED` | 일정 시간 동안 known 셀이 거의 늘지 않음 |
 | `FAILED` | SLAM 또는 주행 계층 오류 |
-| `STOPPED` | 사용자나 Mission Manager가 중단 |
+| `STOPPED` | 사용자나 Auto SLAM 관리 로직이 중단 |
 
 ### 3.5 매핑 자동화 기술
 
@@ -540,20 +540,22 @@ $\theta$는 SLAM 파라미터 집합, $E_{\mathrm{traj}}$는 궤적 오차, $E_{
 
 | 자산 | 위치 | 내용 | 검증 상태 | LogiCat `src/` |
 |---|---|---|---|---|
-| Cartographer 패키지 | `turtlebot3_manipulation_cartographer/` | ROBOTIS 패키지. 자체 `online_node`(cartographer_ros 노드 실행 파일) + `cartographer_occupancy_grid_node`(해상도 0.05 m). `cartographer.launch.py`(`use_sim_time` 기본 false) | Isaac 6.1에서 지도 작성·저장 확인 | **없음. 옮겨야 함** |
+| Cartographer 패키지 | `turtlebot3_manipulation_cartographer/` | ROBOTIS 패키지. 자체 `online_node`(cartographer_ros 노드 실행 파일) + `cartographer_occupancy_grid_node`(해상도 0.05 m). `cartographer.launch.py`(`use_sim_time` 기본 false) | Isaac 6.1에서 지도 작성·저장 확인 | 있음(그대로 복사, Lyrical 빌드 확인) |
 | Cartographer 설정 | `.../config/turtlebot3_2d.lua` | tracking `imu_link`, published `odom`, `provide_odom_frame=false`, `use_odometry=true`, `use_imu_data=false`, `min_range=0.12`, `max_range=3.5`, online correlative scan matching 켬, 루프 폐쇄 `min_score=0.65` | TurtleBot3 기본값 기반 | **없음**(패키지와 함께 옮김) |
 | Cartographer 라이브러리 | `/opt/ros/lyrical` | apt 바이너리 `cartographer` 2.0.9004, `cartographer_ros` 2.0.9003 | 이 PC에 설치됨 | 소스 빌드 불필요 |
 | SLAM Toolbox 설정 | LogiCat `turtlebot3_manipulation_bringup/config/slam_toolbox.yaml` | online async, `base_frame: base_footprint`, 거리 범위는 Cartographer 설정에서 가져옴(0.12~3.5 m) | 실행한 적 없음(쓰는 launch 없음) | 있음. 비교 실험(EXP-02)용으로 유지 |
 | Nav2 설정 | `turtlebot3_manipulation_bringup/config/nav2.yaml` | MPPI 컨트롤러. global costmap(static + obstacle + inflation 0.7 m, unknown 추적), local costmap(voxel, 3×3 m rolling, nvblox 선택). planner `allow_unknown: true`. AMCL·map_server 설정 포함 | 저장 지도로 목표 도달 확인(Isaac 6.1) | 있음(nvblox layer 제외) |
 | Nav2 launch | `navigation.launch.py` | `nav2_bringup/bringup_launch.py`에 `map` 인자 필수 → AMCL + map_server 기동 | **SLAM 중 Nav2를 띄우는 launch 없음** | 있음(같은 상태) |
+| SLAM 모드 Nav2 launch | LogiCat `slam_navigation.launch.py` | Cartographer + Nav2(AMCL·map_server 없음), `lethal_cost_threshold` 65 | mock 로봇 + 합성 scan으로 기동 확인(5.6절) | 있음(신규) |
 | 예제 지도 | `maps/isaac_room.yaml` | 0.05 m, 원점 (-2.3, -2.25) | 있음 | 없음 |
-| 시뮬레이터 인터페이스 | `sim/scene.py`, `sim/ros_io.py`, `vendor/topic_based_ros2_control`, `robot.launch.py mode:=isaac` | 장면 생성, `/scan`·카메라·`/clock` 발행, 바퀴·팔 명령 수신 | 있음 | **없음. 옮겨야 함** |
-| 외부 소스 관리 | `vendor/`, `vendor/revisions.repos` | `coin_d4_driver`, `dynamixel_sdk`, `topic_based_ros2_control` | 탐색 구현체도 여기에 추가 | 있음(`coin_d4_driver`, `dynamixel_sdk`만) |
-| 자율 탐색, Auto SLAM Manager, Mission Manager | — | — | **없음** | 없음 |
+| 시뮬레이터 인터페이스 | `sim/scene.py`, `sim/ros_io.py`, `vendor/topic_based_ros2_control`, `robot.launch.py mode:=isaac` | 장면 생성, `/scan`·카메라·`/clock` 발행, 바퀴·팔 명령 수신 | 있음 | 옮김(`src/sim/`, `src/tools/export_urdf.py`, Isaac Lab `lab_demo.py`·`lab_robot.py` 포함). LogiCat만으로 Isaac 주행·팔 확인 |
+| 외부 소스 관리 | `vendor/`, `vendor/revisions.repos` | `coin_d4_driver`, `dynamixel_sdk`, `topic_based_ros2_control` | 탐색 구현체도 여기에 추가 | 있음(`coin_d4_driver`, `dynamixel_sdk`, `topic_based_ros2_control`, `m-explore-ros2`) |
+| 자율 탐색 | LogiCat `vendor/m-explore-ros2`, `config/explore.yaml` | `explore_lite` 326cf8a. 입력 `/global_costmap/static_layer` | Lyrical 빌드, mock 연결 시험(5.3절) | 있음(신규) |
+| Auto SLAM Manager | — | — | **없음** | 없음 |
 
 ### 4.3 현재 매핑 흐름과 자동화 대상
 
-지금은 사람이 모든 단계를 진행합니다. 아래는 `waffle_mpx` 기준이고, LogiCat에서는 Cartographer 패키지와 Isaac 인터페이스를 옮긴 뒤 같은 흐름이 됩니다.
+지금은 사람이 모든 단계를 진행합니다. 아래는 `waffle_mpx` 기준이고, Cartographer 패키지와 Isaac 인터페이스를 LogiCat으로 옮겼으므로 LogiCat에서도 같은 흐름입니다.
 
 ```
 Isaac: scene.py ──/scan, /clock, /camera/*──────────────────────────┐
@@ -585,13 +587,20 @@ Isaac: scene.py ──/scan, /clock, /camera/*───────────�
 
 1. **시뮬레이션 센서에 잡음이 없습니다.** `/scan`은 이상적인 레이캐스트이고 깊이 영상도 잡음 모델이 없습니다. Isaac에서의 SLAM 결과는 실물보다 낙관적입니다. 거리 잡음과 누락을 넣은 조건을 실험에 포함해야 합니다.
 2. **Cartographer `max_range`가 3.5 m입니다.** TurtleBot3 기본값을 그대로 쓴 것으로 보입니다. 시뮬레이션 LiDAR와 LDS-03 모두 12 m까지 냅니다. 큰 공간에서는 3.5 m 밖의 벽을 정합에 쓰지 못하므로 시험 환경 크기에 맞춰 재검토합니다. LogiCat `slam_toolbox.yaml`도 이 값을 그대로 가져왔으므로, EXP-02 비교 때 두 값을 같게 맞춥니다.
-3. **Cartographer 실시간 `/map`은 중간 확률값입니다.** 저장 지도는 `map_saver_cli`가 0/100으로 바꿔 주지만, 탐색 중에는 Nav2와 탐색 노드가 실시간 `/map`을 직접 받습니다. Nav2 static layer는 기본적으로 값 100 이상만 장애물로 보므로(`lethal_cost_threshold`), 벽 셀 값이 100보다 낮으면 global costmap에서 벽이 빠질 수 있습니다. M3에서 RViz로 global costmap을 확인하고, 필요하면 이 값을 저장 지도 기준(65)으로 낮춥니다.
-4. **시뮬레이션에 IMU가 없습니다.** `use_imu_data=false`라 지금은 실물과 시뮬레이션이 일관됩니다. 실물에서 IMU를 쓰려면 시뮬레이션에도 IMU를 추가해야 합니다. 이때 Isaac의 차체가 약 8.5° 앞으로 기운 채 놓여 있고, `ros_io.py`가 LiDAR 레이만 수평으로 보정한다는 점을 고려해야 합니다.
-5. **SLAM 모드 Nav2 launch가 없습니다.** `navigation.launch.py`는 저장 지도를 요구하고 AMCL을 띄웁니다. 탐색 중에는 Cartographer가 `map → odom`을 내므로 AMCL을 띄우면 TF가 충돌합니다. AMCL과 map_server 없이 Nav2 주행 계층만 띄우는 launch가 필요합니다(5.6절).
+3. **Cartographer 실시간 `/map`은 중간 확률값입니다.** 저장 지도는 `map_saver_cli`가 0/100으로 바꿔 주지만, 탐색 중에는 Nav2와 탐색 노드가 실시간 `/map`을 직접 받습니다. Nav2 static layer는 기본적으로 값 100 이상만 장애물로 봅니다(costmap 수준 파라미터 `lethal_cost_threshold`. `static_layer.` 아래가 아님). **실측 결과 Cartographer 벽 셀은 최대 75이고 100은 나오지 않았습니다.** 기본값 100에서는 static layer가 벽을 전부 free로 바꿔 global costmap에서 벽이 사라졌고, 65로 낮추면 벽이 모두 장애물로 들어왔습니다(5.6절 시험). 그래서 `slam_navigation.launch.py`는 이 값을 저장 지도 기준인 65로 둡니다. 저장 지도(0/100)로 주행할 때는 결과가 같으므로 영향이 없습니다.
+4. **시뮬레이션에 IMU가 없습니다.** `use_imu_data=false`라 지금은 실물과 시뮬레이션이 일관됩니다. 실물에서 IMU를 쓰려면 시뮬레이션에도 IMU를 추가해야 합니다. 예전에는 `base_link` 질량이 바퀴 축 위(x = 0)에 있어 Isaac 차체가 약 8.5° 앞으로 기운 채 놓였습니다. 질량 위치를 차체 상자 중심(x = −0.064, z = 0.047 m)으로 옮겨 지금은 수평입니다(pitch −0.15°, 2026-12-01). 전체 무게중심은 팔 자세에 따라 바퀴 축 뒤 38~66 mm입니다. `ros_io.py`는 차체가 기울어도 LiDAR 레이를 수평으로 유지합니다.
+5. **SLAM 모드 Nav2 launch가 필요했습니다.** `navigation.launch.py`는 저장 지도를 요구하고 AMCL을 띄웁니다. 탐색 중에는 Cartographer가 `map → odom`을 내므로 AMCL을 띄우면 TF가 충돌합니다. AMCL과 map_server 없이 Nav2 주행 계층만 띄우는 `slam_navigation.launch.py`를 추가했습니다(5.6절).
 6. **`odom → base_footprint` 발행자는 `diff_drive_controller` 하나입니다.** `ros_io.py`는 TF를 내지 않으므로 중복 발행 문제는 없습니다. Cartographer도 `provide_odom_frame=false`라 odom 프레임을 만들지 않습니다.
 7. **Nav2 footprint는 팔을 접은 자세 기준입니다.** 탐색 중에는 팔을 접어 둬야 합니다.
-8. **검증 버전이 다릅니다.** README의 Cartographer·Nav2 검증은 Isaac Sim 6.1이고, LogiCat 집기 평가([logicat.md](logicat.md))는 6.2에서 하고 있습니다. 6.2에서 매핑·주행을 다시 확인해야 합니다.
-9. **LogiCat `src/`에 Cartographer가 없습니다.** `waffle_mpx`의 `turtlebot3_manipulation_cartographer`를 그대로 옮기면 됩니다. 의존하는 `cartographer_ros`는 Lyrical apt 바이너리로 설치돼 있어 따로 빌드할 필요가 없습니다. 반대로 LogiCat에 있는 `slam_toolbox.yaml`은 어떤 launch에서도 쓰지 않으므로 비교 실험(EXP-02)용으로만 남깁니다. 실물에서는 `use_sim_time:=false`(기본값), Isaac에서는 `true`로 실행합니다.
+8. **검증 버전이 다릅니다.** README의 Cartographer·Nav2 검증은 Isaac Sim 6.1이고, LogiCat 평가 문서는 Isaac Sim 6.2 기준을 포함합니다. 6.2에서 매핑·주행을 다시 확인해야 합니다.
+9. **Cartographer 패키지는 `waffle_mpx`에서 그대로 복사했습니다.** 개발 PC에는 의존 `cartographer_ros` Lyrical apt 바이너리가 있어 별도 빌드 없이 LogiCat 작업 공간 전체가 빌드됩니다. 2026-12-01 확인 당시 Pi의 로컬 ROS 패키지 목록에는 Cartographer ROS core가 없어, 실물에서는 Cartographer를 PC에 두고 Nav2와 explore_lite를 Pi에서 실행하도록 분리했습니다. LogiCat의 `slam_toolbox.yaml`은 어떤 launch에서도 쓰지 않으므로 비교 실험(EXP-02)용으로만 남깁니다. 실물에서는 `use_sim_time:=false`(기본값), Isaac에서는 `true`로 실행합니다.
+10. **Isaac에서 제자리 회전하면 odom이 실제보다 크게 셉니다.** 360° 회전 세 번에서 odom/정답 비율이 1.037~1.054였습니다(방향·속도 무관). `wheel_separation`(0.288 m)과 `wheel_radius`(0.033 m)는 URDF와 같고 직진 1 m 오차는 0.6 cm라, 바퀴 미끄러짐으로 봅니다. Cartographer 스캔 정합이 보정하므로 SLAM에는 영향이 작았습니다(5.6절). 실물 비율은 따로 재야 하므로 공용 설정의 `wheel_separation_multiplier`는 바꾸지 않았습니다.
+11. **Isaac Lab(Newton MJWarp)에서는 바퀴 구동이 불안정합니다.** `lab_demo.py`로 바퀴에 2 rad/s를 주면 바퀴 속도가 ±110 rad/s까지 튀고 명령을 끊은 뒤에도 돌며, 차체는 1초에 1~2 cm만 움직입니다. `waffle_mpx` 원본 USD도 결과가 같고, 팔(`joint1`)은 목표를 따릅니다. 이 PC의 Lab 환경에서 `--physics physx`는 USD 모듈 충돌로 시작하지 못합니다. Lab을 주행 학습에 쓰려면 바퀴·캐스터 접촉 모델부터 손봐야 합니다.
+12. **프로젝트 3 공통 맵의 바닥판은 두께 2 cm입니다.** 이 위에서 탐색하던 로봇이 같은 지점에서 두 번, 차체가 7 mm 가라앉고 앞으로 2.4° 숙은 채 굳었습니다. 그 뒤로는 바퀴만 헛돌았고, 그동안 odom이 움직였다고 보고해 Cartographer 지도가 번졌습니다. 그 지점에는 바닥 말고 충돌체가 없었습니다. `scene.py`가 `--world`일 때 바닥면(z = 0) 아래에 두께 1 m짜리 보이지 않는 충돌체를 깔자 같은 구간을 문제없이 지나갔습니다. 에셋 파일은 바꾸지 않았습니다.
+13. **explore_lite는 첫 비용 지도에 경계가 없으면 바로 끝납니다.** Cartographer와 동시에 띄우면 첫 지도에 로봇이 들어 있지 않아("Robot out of costmap bounds") 시작하자마자 `exploration_complete`를 냅니다. `auto_slam.launch.py`는 explore_lite를 15초(`explore_delay`) 늦게 띄웁니다. 그래도 일찍 끝난 경우를 Manager가 `explore/resume`으로 다시 시작하게 해야 합니다(5.8절).
+14. **팔 주행 자세는 bringup 자세입니다.** OpenCR 펌웨어(ROBOTIS turtlebot3_manipulation, 모델 0x5000·버전 5, PING으로 확인)는 팔 자세를 저장하지 않고 전원을 켤 때 있던 자리에서 토크만 겁니다. bringup 때 팔을 움직이는 것은 하드웨어 드라이버의 `arm_ready_positions`(0, −1.0, 0.7, 0.3 rad)입니다. 이 값을 ros2_control xacro의 `arm_ready` 한 곳에 두고 mock 초기값과 Isaac 시작 자세(`scene.py` `ARM_READY`)에도 씁니다. 이 자세에서 전체 무게중심은 바퀴 축 뒤 59.5 mm이고, 팔 전체가 Nav2 footprint 안에 들어갑니다.
+15. **Isaac에서 정지 명령 중에도 로봇이 천천히 밀립니다.** 바퀴 목표 속도가 0인데 1분에 약 4 cm 앞으로 움직였습니다. 바퀴 구동이 강성 0·감쇠 1의 속도 구동이라 위치를 붙잡지 못합니다. odom은 바퀴 회전을 따라가므로 SLAM과는 일관되지만, 정지 정확도를 재는 시험에서는 고려해야 합니다.
+16. **OpenCR 바퀴 엔코더는 bringup 사이에도 누적될 수 있습니다.** PC 하드웨어 드라이버는 `on_activate()`에서 방향 보정된 좌우 바퀴 위치를 기준점으로 저장하고 `read()`에서 빼도록 수정했습니다(2026-12-01). 전체 빌드와 mock 기동은 확인했으나, 실물 Pi에 반영하거나 실물 odom 시작값을 확인하지는 않았습니다.
 
 ## 5. 재사용 구현체 선정과 아키텍처
 
@@ -608,7 +617,7 @@ Isaac: scene.py ──/scan, /clock, /camera/*───────────�
 
 | 후보 | 센서 적합성 | 기존 자산 | Nav2 연동 | 지도 저장·재사용 | 위험 | 판단 |
 |---|---|---|---|---|---|---|
-| **Cartographer 2D** | LiDAR + 오도메트리(+IMU 선택) | 패키지·설정·Isaac 검증 있음(`waffle_mpx`. LogiCat으로 이식 필요) | `map → odom` 제공, `/map`은 occupancy grid 노드 | `map_saver_cli`로 pgm, `/write_state`로 `.pbstream` | 파라미터 많음, 실시간 지도가 중간값(4.4절 3), 업스트림 정체 | **선정** |
+| **Cartographer 2D** | LiDAR + 오도메트리(+IMU 선택) | 패키지·설정·Isaac 검증 있음(`waffle_mpx`에서 LogiCat으로 복사함) | `map → odom` 제공, `/map`은 occupancy grid 노드 | `map_saver_cli`로 pgm, `/write_state`로 `.pbstream` | 파라미터 많음, 실시간 지도가 중간값(4.4절 3), 업스트림 정체 | **선정** |
 | SLAM Toolbox | LiDAR + 오도메트리 | LogiCat `slam_toolbox.yaml`(실행한 적 없음). `nav2_bringup`의 `slam:=True`가 기본으로 사용 | Nav2 기본 SLAM | 포즈 그래프 직렬화, 이어서 매핑, localization 모드 | 2D 전용 | **비교용**(EXP-02) |
 | RTAB-Map (RGB-D) | D435 + 오도메트리 | 없음 | 2D 투영 지도 가능 | DB, 다중 세션 | 연산량 큼, 시뮬레이션 깊이가 이상적이라 sim-real 차이 큼 | 보류(3D 지도가 필요해지면) |
 | ORB-SLAM3 | D435 RGB-D | 없음 | 점유 지도를 바로 주지 않음 | atlas | ROS 2 공식 래퍼 없음, GPL-3.0 | 제외 |
@@ -624,12 +633,12 @@ Isaac: scene.py ──/scan, /clock, /camera/*───────────�
 
 | 비용 | 대응 |
 |---|---|
-| 실시간 `/map`이 중간 확률값 | Nav2 static layer 임계값 확인(4.4절 3). 탐색 입력은 global costmap(5.3절) |
-| `nav2_bringup`의 `slam:=True`와 `slam_launch.py`는 SLAM Toolbox 전용 | Cartographer와 `navigation_launch.py`를 묶은 `slam_navigation.launch.py`를 직접 작성(5.6절) |
+| 실시간 `/map`이 중간 확률값 | Nav2 `lethal_cost_threshold` 65(4.4절 3). 탐색 입력은 static layer 출력(5.3절) |
+| `nav2_bringup`의 `slam:=True`와 `slam_launch.py`는 SLAM Toolbox 전용 | Cartographer와 Nav2(AMCL·map_server 없음)를 묶은 `slam_navigation.launch.py`를 직접 작성(5.6절) |
 | lifecycle 노드가 아님 | Manager가 프로세스 상태와 `map → odom`·`/map` 출력으로 정상 여부 판정(5.8절) |
 | 재시작하면 지도가 초기화됨 | 탐색 중 주기적으로 `.pbstream` 저장(5.8절) |
 | 파라미터가 많고 업스트림 개발이 정체됨 | TurtleBot3 기본값에서 출발해 `max_range` 등 몇 개만 조정 |
-| 탐색 예제 대부분이 SLAM Toolbox 기준 | `explore_lite`에 `/map` 대신 global costmap을 넣어 SLAM 엔진과 분리(5.3절) |
+| 탐색 예제 대부분이 SLAM Toolbox 기준 | `explore_lite`에 `/map` 대신 Nav2 static layer 출력(0/100/-1)을 넣어 SLAM 엔진과 분리(5.3절) |
 
 다른 구성 요소는 `/map`과 `map → odom` TF만 입력으로 받게 해서 SLAM 엔진에 묶이지 않게 합니다. 같은 rosbag으로 SLAM Toolbox와 비교하는 실험(EXP-02)은 선정 검증용으로만 하고, Cartographer로 M3가 막히지 않는 한 주 경로를 바꾸지 않습니다.
 
@@ -639,26 +648,35 @@ Isaac: scene.py ──/scan, /clock, /camera/*───────────�
 
 - Yamauchi의 Frontier 방식에 크기·거리 점수를 더한 검증된 알고리즘이고, ROS 1 시절부터 가장 널리 쓰인 구현의 ROS 2 포팅입니다.
 - Nav2 `NavigateToPose`를 그대로 사용하므로 기존 `nav2.yaml`과 바로 연결됩니다.
-- `explore/resume`(Bool)으로 정지·재개가 가능해 Mission Manager가 탐색을 멈추고 작업을 끼워 넣을 수 있습니다.
+- `explore/resume`(Bool)으로 정지·재개가 가능합니다. 현재 Auto SLAM 실행 절차에서는 자동 작업 전환에 사용하지 않습니다.
 - 실패 목표 blacklist와 frontier 시각화(`explore/frontiers`)가 내장돼 있습니다.
 
 적용 방식:
 
-- `vendor/`에 소스를 넣고 `revisions.repos`에 커밋을 고정해 빌드합니다.
-- 입력 지도는 Cartographer `/map` 대신 **Nav2 global costmap**(`/global_costmap/costmap`)을 먼저 시험합니다. static layer가 실시간 `/map`을 free·lethal·unknown 세 값으로 바꿔 주므로 3.4.1절의 중간값 문제를 피하고, 팽창(inflation)이 반영된 지도에서 frontier를 찾게 됩니다. 이 방식이 안 되면 `/map`을 받아 임계값으로 3값화한 토픽을 따로 발행합니다.
+- `vendor/m-explore-ros2`에 소스를 넣고 `revisions.repos`에 커밋(`326cf8a`)을 고정했습니다. `explore_lite`와 `explore_lite_msgs`만 빌드하고, 다중 로봇용 `map_merge`는 `COLCON_IGNORE`로 제외합니다. 이 PC의 Lyrical에서 빌드됩니다(경고는 `rclcpp::spin_some` deprecated뿐).
+- 파라미터는 `turtlebot3_manipulation_bringup/config/explore.yaml`에 있습니다.
+- `explore_lite`는 **값이 정확히 0인 셀만 free**로 봅니다(`costmap_client.cpp` 변환표). 그래서 입력 지도를 다음과 같이 골랐습니다.
 
-| 파라미터 | 초기값 | 근거 |
+| 입력 후보 | 결과 |
+|---|---|
+| Cartographer `/map` | free 셀이 1~64라 frontier를 하나도 찾지 못함(3.4.1절) |
+| `/global_costmap/costmap` | 벽 주변 0.7 m 팽창(inflation) 때문에 벽 근처 셀이 0이 아님. 폭 약 1.4 m보다 좁은 복도에는 free 셀이 없어 frontier를 놓침 |
+| **`/global_costmap/static_layer`** (선정) | Lyrical Nav2가 발행하는 static layer 자체 출력. Cartographer 지도를 `lethal_cost_threshold` 65로 0/100/-1 세 값으로 바꾼 것이고 팽창이 없음. global costmap 주기(1 Hz)로 전체 지도 발행, RELIABLE·TRANSIENT_LOCAL |
+
+| 파라미터 | 값 | 근거 |
 |---|---|---|
 | `robot_base_frame` | `base_link` | Nav2 `robot_base_frame`과 동일 |
-| `costmap_topic` | `/global_costmap/costmap` | 위 설명 |
-| `costmap_updates_topic` | `/global_costmap/costmap_updates` | 전체 지도 재전송 대신 갱신분 수신 |
-| `planner_frequency` | 0.5~1 Hz | global costmap 갱신 주기(1 Hz)와 맞춤 |
+| `costmap_topic` | `/global_costmap/static_layer` | 위 설명 |
+| `costmap_updates_topic` | `/global_costmap/static_layer_updates` | `always_send_full_costmap: true`라 실제로는 발행되지 않음 |
+| `planner_frequency` | 0.5 Hz | 입력 지도 주기(1 Hz)보다 느리게 |
 | `progress_timeout` | 30 s | 진행이 없으면 목표 포기 후 blacklist |
-| `potential_scale`, `gain_scale` | 저장소 기본값에서 시작 | 3.4.4절의 $\beta$, $\alpha$ |
-| `min_frontier_size` | 0.35 m | 차체 폭 0.32 m |
+| `potential_scale`, `gain_scale` | 3.0, 1.0 | 저장소 `params.yaml` 값. 3.4.4절의 $\beta$, $\alpha$ |
+| `min_frontier_size` | 0.35 m | 차체 폭 0.32 m(저장소 예시 0.75 m) |
 | `return_to_init` | `false` | 종료 후 행동은 Manager가 결정 |
 
-파라미터 이름은 빌드할 커밋의 `params.yaml`로 확인합니다.
+파라미터 이름은 고정한 커밋의 `explore.cpp`, `costmap_client.cpp`에서 확인했습니다.
+
+연결 시험(이 PC, 격리된 ROS domain): mock 로봇 + `slam_navigation.launch.py` + 60° 열린 원형 벽 합성 `/scan` + `explore_lite`(`explore.yaml`). `explore_lite`가 열린 쪽에서 frontier를 찾아 `NavigateToPose` 목표(예: (2.19, 1.61))를 보냈고, Nav2가 받아 경로를 계산하고 제어를 시작했습니다. mock 로봇은 실제로 움직이지 않아 Nav2가 "Failed to make progress"로 목표를 중단했고, `explore_lite`는 모든 frontier를 blacklist에 넣은 뒤 멈췄습니다. 이 결과는 설정 문제가 아니라 시험 조건 때문입니다. 실제 탐색은 Isaac이나 실물에서 확인해야 합니다.
 
 **교체 조건**: 다음 중 하나가 해결되지 않으면 `frontier_exploration_ros2`로 바꾸고, 그래도 안 되면 3.4절 알고리즘으로 자체 노드를 만듭니다. 어느 경우든 Manager와의 인터페이스(시작·정지·재개·종료 상태)는 같게 유지합니다.
 
@@ -670,7 +688,7 @@ Isaac: scene.py ──/scan, /clock, /camera/*───────────�
 
 | 구성 요소 | 선정 구현체 | 재사용 방식 | 신규 작업 |
 |---|---|---|---|
-| 시뮬레이터 인터페이스 | `sim/scene.py`, `sim/ros_io.py` | `waffle_mpx`에서 이식(`topic_based_ros2_control`, `mode:=isaac` 포함) | 정답 자세 토픽 `/isaac/ground_truth/pose` 추가 |
+| 시뮬레이터 인터페이스 | `sim/scene.py`, `sim/ros_io.py` | `waffle_mpx`에서 이식(`topic_based_ros2_control`, `mode:=isaac` 포함) | 정답 자세 토픽 `/isaac/ground_truth/pose` 추가함(`base_footprint`, 프레임 `isaac_world`, TF에는 넣지 않음) |
 | 휠 오도메트리 | `diff_drive_controller` | 그대로 | — |
 | SLAM | Cartographer 2D (`turtlebot3_manipulation_cartographer`) | `waffle_mpx`에서 LogiCat `src/`로 그대로 복사 | `max_range` 등 설정 검토 |
 | 주행 | Nav2 (`nav2.yaml`, MPPI) | 설정 재사용 | SLAM 모드 launch, static layer 임계값 확인 |
@@ -679,9 +697,9 @@ Isaac: scene.py ──/scan, /clock, /camera/*───────────�
 | 궤적 평가 | `evo` | 그대로 | 커버리지·지도 비교 스크립트 |
 | 장애물(선택) | nvblox costmap layer | `waffle_mpx`의 `nvblox:=true` 옵션(LogiCat에는 없음) | 필요할 때 이식 |
 | Auto SLAM Manager | — | — | **신규**(5.8절) |
-| Mission Manager | — | — | **신규**(5.9절) |
+| 작업 미션 관리자 | — | — | 현재 범위 밖 |
 
-새로 만드는 코드는 Manager 두 개, launch 두 개, 평가 스크립트, `ros_io.py`의 정답 자세 발행뿐입니다. 그 전에 Cartographer 패키지와 Isaac 인터페이스를 `waffle_mpx`에서 옮겨 와야 합니다.
+새로 만드는 코드는 Auto SLAM Manager, launch 두 개, 평가 스크립트, `ros_io.py`의 정답 자세 발행뿐입니다. Cartographer 패키지와 Isaac 인터페이스는 `waffle_mpx`에서 옮겼습니다.
 
 ### 5.5 계층 구조와 데이터 흐름
 
@@ -691,8 +709,7 @@ Isaac: scene.py ──/scan, /clock, /camera/*───────────�
 | L2 ROS 인터페이스·상태 추정 | ros2_control(`diff_drive_controller`), robot_state_publisher | `/odom`, TF, `/joint_states` |
 | L3 SLAM·탐색 | Cartographer, `explore_lite` | 위치 추정, 지도 생성, 다음 목표 결정 |
 | L4 주행 | Nav2(SLAM 모드) | 경로 계획, 장애물 회피, 목표 도달 판정 |
-| L5 인식·조작 | 인식, VLA 정책([logicat.md](logicat.md)) | 대상 인식, 집기·놓기 |
-| 상위 관리 | Auto SLAM Manager, Mission Manager | 기동·감시·복구, 탐색과 작업 전환 |
+| 상위 관리 | Auto SLAM Manager(후속 구현) | 기동·감시·복구·저장 |
 
 | 구성 요소 | 답하는 질문 |
 |---|---|
@@ -700,8 +717,6 @@ Isaac: scene.py ──/scan, /clock, /camera/*───────────�
 | `explore_lite` | 아직 모르는 곳 중 어디로 갈까? |
 | Nav2 | 그곳까지 어떻게 안전하게 갈까? |
 | Auto SLAM Manager | 매핑 시스템이 정상인가? 언제 시작하고 끝낼까? |
-| Mission Manager | 지금 탐색할까, 작업할까? |
-| VLA | 눈앞의 대상에 어떤 동작을 할까? |
 
 탐색 중 데이터 흐름:
 
@@ -718,12 +733,12 @@ Cartographer (online_node) ── TF map→odom                      │
 cartographer_occupancy_grid_node ── /map                       │
                                      ▼                         │
                      Nav2 global costmap (static layer)        │
-                       │ /global_costmap/costmap               │
+                       │ /global_costmap/static_layer          │
                        ▼                                       │
                    explore_lite ── NavigateToPose ──▶ Nav2 ────┘
                        ▲ explore/resume                (planner → MPPI)
                        │
-       Auto SLAM Manager / Mission Manager (토픽·TF·상태 감시, 기동·정지·저장 지시)
+       Auto SLAM Manager (후속 구현: 토픽·TF·상태 감시, 기동·정지·저장 지시)
 ```
 
 TF 트리와 발행 책임:
@@ -742,20 +757,37 @@ map ──(Cartographer)──▶ odom ──(diff_drive_controller)──▶ ba
 | Cartographer + occupancy grid 노드 | 실행: `/map`, `map → odom` | 종료 |
 | map_server | **끔** | 실행(저장 지도) |
 | AMCL | **끔**(`map → odom` 충돌 방지) | 실행 |
-| Nav2 planner, controller, BT navigator, behavior | 실행(`nav2_bringup/navigation_launch.py`) | 실행 |
-| global costmap static layer | Cartographer `/map` 구독. QoS(`map_subscribe_transient_local`)와 `lethal_cost_threshold` 확인 | map_server `/map` |
+| Nav2 planner, controller, BT navigator, behavior | 실행(`nav2_bringup/bringup_launch.py`, `use_localization:=False`) | 실행 |
+| global costmap static layer | Cartographer `/map` 구독. QoS 일치 확인(양쪽 RELIABLE·TRANSIENT_LOCAL). `lethal_cost_threshold` 65 | map_server `/map` |
 | `explore_lite` | 실행 | 끔 |
 
 `nav2_bringup`의 `slam_launch.py`와 `bringup_launch.py slam:=True`는 SLAM Toolbox만 띄우므로 쓰지 않습니다. 대신 신규 launch 두 개를 둡니다.
 
-- `slam_navigation.launch.py`: `turtlebot3_manipulation_cartographer/cartographer.launch.py` + `nav2_bringup/navigation_launch.py`(AMCL·map_server 없음). `use_sim_time`을 두 launch에 같이 넘김. M3 검증용
-- `auto_slam.launch.py`: 위 구성 + `explore_lite` + Auto SLAM Manager
+- `slam_navigation.launch.py`(**작성됨**): `turtlebot3_manipulation_cartographer/cartographer.launch.py` + `nav2_bringup/bringup_launch.py`(`slam:=False`, `use_localization:=False`, `serve_static_map:=False`). Lyrical의 `navigation_launch.py`에는 lifecycle manager가 없어(`bringup_launch.py`가 가짐) 단독으로 쓰면 Nav2 노드가 활성화되지 않으므로 `bringup_launch.py`를 씁니다. `start_cartographer`와 `start_nav2`로 각 계층을 host별로 켜고 끕니다. 기존 mock·Isaac 실행에서는 둘 다 기본 활성화입니다.
+- `auto_slam.launch.py`(**작성됨**): `slam_navigation.launch.py` + `explore_lite`(`explore.yaml`). `start_cartographer`, `start_nav2`, `start_explore`로 각 프로세스를 분리할 수 있습니다. Pi apt 목록에는 Cartographer ROS core가 확인되지 않았으므로 실물 제어는 Pi에서, 지도 작성은 PC에서 실행하도록 배치합니다.
+
+실물 분리 실행은 다음과 같습니다. PC는 `ROS_DOMAIN_ID=31 ROS_STATIC_PEERS=10.2.150.217`에서 `cartographer.launch.py start_rviz:=true`를 실행하고, Pi는 `ROS_DOMAIN_ID=31`에서 `auto_slam.launch.py start_cartographer:=false start_nav2:=true start_explore:=true max_speed:=0.1 max_turn:=0.8 reverse:=false backup:=false`를 실행합니다. `/cmd_vel` 생성·수신은 Pi 안에서 유지되며 `/scan`은 PC Cartographer로, `/map`과 `map → odom` TF는 Pi Nav2로 네트워크를 건넙니다.
+
+`slam_navigation.launch.py` 기동 시험(이 PC, 격리된 ROS domain): `robot.launch.py mode:=mock`에 반지름 2.8 m 원형 벽을 그리는 합성 `/scan`을 넣었습니다. 2.8 m는 obstacle layer 범위(2.5 m) 밖이라 global costmap의 벽은 static layer에서만 들어옵니다.
+
+| 확인 항목 | 결과 |
+|---|---|
+| AMCL, map_server | 실행 안 됨 |
+| controller, planner, BT navigator, global costmap | 모두 active |
+| TF `map → odom` | Cartographer가 발행 |
+| Cartographer `/map` 벽 셀 값 | 최대 75 (100 없음) |
+| global costmap 벽 셀, 임계값 100 | 0개(벽이 free로 바뀜) |
+| global costmap 벽 셀, 임계값 65 | 378개(지도 벽 전체) + 팽창 |
+
+Isaac 주행 시험(`isaac_room`, Isaac 6.1 GUI, `/isaac/ground_truth/pose`와 비교): 로봇이 Cartographer가 만든 실시간 지도로 블록을 돌아가는 목표 두 개를 복구 동작 없이 성공했습니다. 실제 최종 위치 오차는 21.6 cm와 29.1 cm였습니다. Nav2는 자기 추정으로 목표에서 약 24.6 cm, 즉 goal checker 경계(25 cm)에서 멈췄고, 같은 구간의 SLAM 추정 오차는 4.7 cm·1.6°였습니다. 경로 계획은 전역 costmap 갱신을 기다리느라 2~4 Hz로 돌았습니다(목표 20 Hz). 실물 주행은 아직 확인하지 않았습니다.
+
+`auto_slam.launch.py` 기동 시험(같은 조건 + 60° 열린 원형 벽): `explore_node`가 `explore.yaml` 값(`costmap_topic: /global_costmap/static_layer`, `min_frontier_size: 0.35`)으로 떴습니다. 지도 수신 4초 뒤 Nav2 액션 서버에 연결했고, `explore/status`로 `exploration_started`를 냈습니다. frontier 목표(예: (2.19, 1.62), (1.05, 2.12))가 `bt_navigator`에 들어간 것까지 확인했습니다.
 
 global costmap이 이미 unknown 공간을 추적하고(`track_unknown_space: true`) planner가 unknown 통과를 허용하므로(`allow_unknown: true`) 탐색에 맞는 설정입니다. local costmap은 `/scan` voxel layer를 쓰고, 필요하면 nvblox(D435 깊이)를 더해 LiDAR 평면 밖 장애물(책상 상판 등)을 잡습니다.
 
 ### 5.7 목표 도달 정밀도
 
-Nav2 goal checker는 xy 0.25 m, yaw 0.25 rad(약 14°)입니다. 탐색 목표에는 충분합니다. 집기 작업 자세에는 부족합니다(5.9절 3).
+Nav2 goal checker는 xy 0.25 m, yaw 0.25 rad(약 14°)입니다. 탐색 목표에는 충분합니다. Isaac에서 Nav2는 이 경계 바로 안쪽(약 24.6 cm)에서 멈췄고, SLAM 오차가 더해져 실제 오차는 21.6~29.1 cm였습니다(5.6절).
 
 ### 5.8 Auto SLAM Manager
 
@@ -777,7 +809,7 @@ INIT → SENSOR_CHECK → SLAM_START → SLAM_VERIFY → EXPLORING → SAVING �
 | `SAVING` | `map_saver_cli`로 pgm/yaml, `/write_state`로 `.pbstream` 저장 | 파일 생성 확인 |
 | `EVALUATING` | 커버리지, (Isaac이면) ATE/RPE 계산, 보고서 기록 | 완료 |
 
-`explore_lite`가 종료 상태를 따로 알려 주지 않으면 Manager가 `explore/frontiers` 마커 수, 마지막 목표 전송 이후 시간, known 셀 증가량으로 `COMPLETE`/`PARTIAL`/`STALLED`를 판정합니다.
+`explore_lite`는 `explore/status`(`explore_lite_msgs/ExploreStatus`, TRANSIENT_LOCAL)로 `exploration_started`, `exploration_paused`, `exploration_complete` 등을 알립니다. 다만 frontier가 남아 있어도 모두 blacklist에 들어가면 "All frontiers traversed/tried out"으로 멈추므로, 완료 신호만으로는 `COMPLETE`와 `PARTIAL`을 구분할 수 없습니다. Manager는 이 신호에 커버리지, blacklist된 목표 수, known 셀 증가량을 더해 `COMPLETE`/`PARTIAL`/`STALLED`를 판정합니다.
 
 센서 검사표(초기값, 실험으로 조정):
 
@@ -803,50 +835,27 @@ INIT → SENSOR_CHECK → SLAM_START → SLAM_VERIFY → EXPLORING → SAVING �
 | 탐색 정체 | 60 s 동안 known 셀 증가 < 1 % | 탐색 종료 판정(`STALLED`) |
 | 전체 시간 초과 | 15분(`isaac_room` 기준, 환경에 따라 조정) | `TIMEOUT`, 저장 후 종료 |
 
-### 5.9 VLA 작업과 통합
+### 5.9 현재 Auto SLAM 범위
 
-탐색과 집기는 서로 다른 반복 구조입니다.
-
-- **탐색 루프**: 모르는 공간을 찾아 이동합니다.
-- **작업 루프**: 대상 앞에서 관측하고 행동을 보정합니다([logicat.md](logicat.md)의 closed-loop VLA).
-
-두 루프를 Mission Manager로 분리합니다.
-
-| 상태 | 역할 |
-|---|---|
-| `IDLE` | 대기 |
-| `EXPLORING` | 탐색 |
-| `TARGET_FOUND` | 카메라에서 작업 대상 후보 발견, `explore/resume` = false로 탐색 일시정지 |
-| `APPROACHING` | Nav2로 대상 앞 작업 자세까지 이동 |
-| `MANIPULATING` | VLA 집기·놓기 |
-| `VERIFYING` | 성공 여부 판정 |
-| `RESUMING` | `explore/resume` = true로 탐색 재개 |
-| `COMPLETED` | 미션 완료 |
-
-통합 규칙:
-
-1. **작업 중에도 SLAM과 센서 수집은 계속합니다.** 탐색을 멈춘다고 Cartographer를 끄면 안 됩니다.
-2. **탐색 완료와 작업 완료를 따로 관리합니다.** frontier가 없어졌다고 주문한 물체를 다 처리한 것은 아닙니다.
-3. **작업 자세 접근 정밀도를 따로 다뤄야 합니다.** Nav2 도달 허용 오차(0.25 m, 0.25 rad)는 기존 집기 방식이 버티지 못한 주차 오차(±2 cm·±5°에서 성공률 94 % → 41 %, [logicat.md](logicat.md) 기준선)보다 훨씬 큽니다. 따라서 (a) 마지막 접근에 정밀 goal checker와 카메라·태그 기반 미세 정렬 단계를 두거나, (b) VLA를 Nav2 도착 오차 분포만큼 넓은 주차 노이즈로 학습·평가해야 합니다. 둘 다 필요할 가능성이 큽니다.
-4. **주행 중에는 팔을 접습니다.** Nav2 footprint가 접은 자세 기준입니다.
+현재 작업은 LDS-03 LiDAR와 휠 오도메트리로 미지 공간을 탐색하고 지도를 저장하는 데 한정합니다. 언어·영상 추론과 물품 인식·집기 기능은 실행 코드와 현재 실행 절차에서 제외했습니다. 후속 조작 기능은 Auto SLAM 완성 뒤 별도로 다시 설계합니다. Nav2 주행 중에는 footprint 조건에 맞게 팔을 접습니다.
 
 ### 5.10 패키지와 인터페이스
 
 ```
 src/
 ├── vendor/
-│   ├── m-explore-ros2/               # 추가: explore_lite (revisions.repos에 커밋 고정)
-│   ├── topic_based_ros2_control/     # 이식: waffle_mpx (Isaac용)
+│   ├── m-explore-ros2/               # 추가함: explore_lite (326cf8a 고정, map_merge 제외)
+│   ├── topic_based_ros2_control/     # 옮김: waffle_mpx 사본 그대로 (Isaac용)
 │   └── revisions.repos
-├── turtlebot3_manipulation_cartographer/  # 이식: waffle_mpx에서 그대로 복사
+├── turtlebot3_manipulation_cartographer/  # 복사함: waffle_mpx 그대로
 │   ├── launch/cartographer.launch.py      #   online_node + occupancy_grid_node
 │   └── config/turtlebot3_2d.lua           #   max_range 재검토
 ├── turtlebot3_manipulation_bringup/
 │   ├── launch/
-│   │   ├── slam_navigation.launch.py # 신규: Cartographer + Nav2(AMCL·map_server 없음)
-│   │   └── auto_slam.launch.py       # 신규: 위 구성 + explore_lite + Auto SLAM Manager
+│   │   ├── slam_navigation.launch.py # Cartographer와 Pi Nav2를 독립 실행 가능
+│   │   └── auto_slam.launch.py       # host별 Cartographer·Nav2·explore_lite 실행 지원
 │   └── config/
-│       ├── explore.yaml              # 신규: explore_lite 파라미터
+│       ├── explore.yaml              # 작성됨: explore_lite 파라미터
 │       └── slam_toolbox.yaml         # 기존: EXP-02 비교용
 ├── auto_slam/                        # 신규
 │   ├── auto_slam/
@@ -855,8 +864,8 @@ src/
 │   │   ├── slam_monitor.py           # map→odom, /map 감시, 위치 급변 감지
 │   │   └── map_evaluator.py          # 커버리지, 정답 지도 비교, evo 호출, 보고서
 │   └── config/auto_slam.yaml
-├── mission_manager/                  # 신규(M6)
-└── sim/ros_io.py                     # 이식 후 수정: /isaac/ground_truth/pose 발행
+└── sim/                             # 옮김: scene.py, ros_io.py, lab_*.py (ros_io.py에 /isaac/ground_truth/pose 추가함)
+    └── worlds/project3/              # 프로젝트 3 공통 맵 USD (scene.py --world)
 ```
 
 Manager는 지도 데이터를 직접 처리하거나 드라이버를 구현하지 않고, 상태와 실행 흐름만 관리합니다.
@@ -867,13 +876,12 @@ Manager는 지도 데이터를 직접 처리하거나 드라이버를 구현하�
 |---|---|---|---|
 | `explore/resume` | topic(Bool) | Manager들 | `explore_lite` 정지·재개 |
 | `explore/frontiers` | topic(MarkerArray) | `explore_lite` | RViz, 종료 판정 |
-| `/auto_slam/state` | topic | Auto SLAM Manager | Mission Manager, 대시보드 |
+| `/auto_slam/state` | topic | Auto SLAM Manager | 대시보드 |
 | `/auto_slam/health` | topic | Auto SLAM Manager | 대시보드 |
-| `/auto_slam/save_map` | service | Auto SLAM Manager | Mission Manager, 사용자 |
-| `/mission/state` | topic | Mission Manager | 각 작업 노드 |
+| `/auto_slam/save_map` | service | Auto SLAM Manager | 사용자 |
 | `/isaac/ground_truth/pose` | topic | `ros_io.py` | 평가(ATE/RPE) |
 
-`ros_io.py`는 이미 `body.get_world_poses()`로 차체 실제 자세를 읽고 있으므로, 정답 자세 발행은 작은 변경입니다.
+`ros_io.py`가 매 프레임 `body.get_world_poses()`로 읽은 `base_footprint`의 실제 자세를 `geometry_msgs/PoseStamped`(프레임 `isaac_world`)로 발행합니다. 로봇 스택이 실수로 쓰지 않도록 TF에는 넣지 않았습니다.
 
 ### 5.11 기능 우선순위
 
@@ -928,10 +936,9 @@ P0만으로 "사람 조작 없이 지도 작성"이 됩니다.
 | EXP-01 | 수동 텔레옵 + Cartographer | 기준선 지도 품질 |
 | EXP-02 | 같은 rosbag으로 Cartographer vs SLAM Toolbox(`slam_toolbox.yaml`, 거리 범위 동일) | Cartographer 선정 검증 |
 | EXP-03 | SLAM 모드 Nav2 + 수동 목표 | 실시간 지도 위 주행 |
-| EXP-04 | `explore_lite`, 입력 지도 2종(global costmap / 3값화 `/map`) | 탐색 가능 여부, 입력 선택 |
+| EXP-04 | `explore_lite`, 입력 지도 2종(static layer 출력 / global costmap) | 탐색 가능 여부, 좁은 통로에서 frontier 누락 확인 |
 | EXP-05 | `explore_lite` + 막힌 통로 | blacklist, 종료 판정 |
 | EXP-06 | Auto SLAM 전체 | 기동부터 저장·평가까지 무인 수행 |
-| EXP-07 | Auto SLAM + VLA 미션 | 탐색과 집기 통합 |
 
 필요하면 EXP-04에 `frontier_exploration_ros2`를 같은 조건으로 추가해 탐색 구현체 선정을 검증합니다. 같은 환경과 시작 위치에서 여러 번 반복하고 rosbag으로 기록합니다.
 
@@ -952,17 +959,17 @@ experiments/
 
 | 단계 | 내용 | 완료 기준 | 상태 |
 |---|---|---|---|
-| M1 시뮬레이터 인터페이스 | `/scan`, `/odom`, TF, `/clock`, `/cmd_vel` 구동 | ROS 2에서 로봇 구동과 센서 수신 | `waffle_mpx`·Isaac 6.1에서 확인(README). LogiCat 이식, 6.2 재확인 필요 |
-| M2 Cartographer 매핑 | Cartographer 패키지 LogiCat 이식·빌드, 텔레옵 매핑, `/map`, `map → odom`, 저장 | 일관된 지도 생성·저장 | `waffle_mpx`·Isaac 6.1에서 확인(`isaac_room`). LogiCat에서 재확인, `max_range` 재검토 |
-| M3 SLAM 모드 Nav2 | Cartographer 실행 중 Nav2(AMCL·map_server 없음), static layer 임계값 | 실시간 지도 위에서 수동 목표 도달 | 대기(launch 없음) |
-| M4 자율 탐색 | `explore_lite` 빌드·연동, 파라미터 조정 | 사람 조작 없이 `isaac_room` 탐색 완료 | 대기 |
+| M1 시뮬레이터 인터페이스 | `/scan`, `/odom`, TF, `/clock`, `/cmd_vel` 구동 | ROS 2에서 로봇 구동과 센서 수신 | LogiCat으로 옮김. Isaac 6.1에서 컨트롤러 4개 active, 1 m 직진 오차 0.6 cm(정답 자세 기준), `/scan`이 장면 기하와 일치, 카메라 640×480 약 19 Hz, 팔·그리퍼 목표 도달. 제자리 회전은 odom이 실제보다 3.7~5.4 % 크게 셈(바퀴 미끄러짐) |
+| M2 Cartographer 매핑 | Cartographer 패키지 LogiCat 이식·빌드, 텔레옵 매핑, `/map`, `map → odom`, 저장 | 일관된 지도 생성·저장 | LogiCat·Isaac 6.1에서 확인(`isaac_room`, EXP-01). 저장 지도의 벽 셀 95 %가 실제 면에서 2.4 cm 안(최대 5.4 cm), 벽·블록 면의 99 %가 지도에 잡힘. `max_range` 재검토는 큰 장면에서 |
+| M3 SLAM 모드 Nav2 | Cartographer 실행 중 Nav2(AMCL·map_server 없음), static layer 임계값 | 실시간 지도 위에서 수동 목표 도달 | Isaac에서 목표 2개 성공(복구 0회). 실제 최종 오차 21.6·29.1 cm, goal checker 경계에서 정지(5.6절). 실물 미확인 |
+| M4 자율 탐색 | `explore_lite` 빌드·연동, 파라미터 조정 | 사람 조작 없이 탐색 완료(`isaac_room`은 4×4 m로 작아 여러 방 장면 필요) | Isaac 6.1·프로젝트 3 공통 맵(4.4 × 6.3 m)에서 LiDAR만으로 탐색 완료 2회(2026-12-01), 둘 다 explore_lite가 경계 소진으로 종료. 팔 휴식 자세: 126초·19.8 m, 주행 자세: 180초·30.0 m. 저장 지도를 정답에 맞추면 벽 셀 100 %가 5 cm 안, 실제 빈 바닥 94.4~94.5 %가 free. 탐색 끝의 SLAM 자세 오차 1.5 cm·0.2° / 7.0 cm·1.8°. 받침대(70 mm)는 지도에 없음. 실물 미확인 |
 | M5 Auto SLAM Manager | 검사, 기동, 감시, 종료 판정, 저장, 평가 | launch 하나로 시작부터 지도 저장·보고서까지 | 대기 |
-| M6 미션 통합 | Mission Manager + VLA 집기 | 탐색 중 대상 발견 → 접근 → 집기 → 탐색 재개 | 대기(VLA는 [logicat.md](logicat.md) 계획 진행 중) |
+| M6 실물 Auto SLAM | Pi Nav2 제어 + Cartographer 매핑, 지도 저장 | 실물에서 사람 개입 없이 지도 작성·저장 | 진행 중 |
 | M7 실험·평가 | 6장 실험 반복 | 수치로 성능 보고 | 대기 |
 
 **Cartographer를 LogiCat으로 옮긴 뒤 첫 작업은 M3입니다.** 탐색보다 먼저, 로봇이 Cartographer의 실시간 지도 위에서 목표 좌표 하나를 받아 스스로 갈 수 있어야 합니다. 그래야 탐색 구현체가 만든 목표를 실제 주행으로 검증할 수 있습니다. Isaac 인터페이스를 옮기기 전이라도 실물(`robot.launch.py mode:=hardware`, `use_sim_time:=false`)에서 같은 항목을 확인할 수 있습니다. M3 검증 항목은 다음과 같습니다.
 
-- LogiCat에서 `turtlebot3_manipulation_cartographer` 빌드, `cartographer.launch.py` 실행
+- `ros2 launch turtlebot3_manipulation_bringup slam_navigation.launch.py`(Isaac이면 `use_sim_time:=true`)
 - Isaac 6.2(또는 실물)에서 `/scan`, `/odom`, TF 정상, Isaac이면 `/clock`도 정상
 - Cartographer `/map` 발행, `map → odom` 조회
 - AMCL과 map_server 없이 Nav2 기동

@@ -287,7 +287,7 @@ Ubuntu 24.04 + Lyrical 조합은 해당 README에서 명시적으로 안내되�
 ### Cartographer 2D
 
 사용 구현체:
-- 패키지: `turtlebot3_manipulation_cartographer` (`waffle_mpx` 저장소에 있으며, LogiCat `src/`로 옮겨야 한다)
+- 패키지: `turtlebot3_manipulation_cartographer` (`waffle_mpx` 저장소에서 LogiCat `src/`로 복사함)
 - 설정 파일: `config/turtlebot3_2d.lua`
 - 라이브러리: `cartographer_ros` (Lyrical apt 바이너리, 개발 PC에 설치됨)
 
@@ -308,8 +308,8 @@ Ubuntu 24.04 + Lyrical 조합은 해당 README에서 명시적으로 안내되�
 - Navigation을 위한 지도 제공
 
 주의사항:
-- 실시간 `/map`의 칸 값은 0/100이 아니라 중간 확률값을 포함한다. Nav2 static layer의 `lethal_cost_threshold`와 탐색 노드의 free/occupied 판정 기준을 맞춰야 한다.
-- `nav2_bringup`의 `slam:=True`는 SLAM Toolbox만 실행한다. 지도 작성 중 Nav2를 쓰려면 Cartographer와 `navigation_launch.py`(AMCL·map_server 없음)를 묶은 launch를 따로 만든다.
+- 실시간 `/map`의 칸 값은 0/100이 아니라 중간 확률값을 포함한다. 시험에서 벽 칸은 최대 75였고, Nav2 기본값(`lethal_cost_threshold` 100)에서는 global costmap에서 벽이 모두 사라졌다. `slam_navigation.launch.py`는 이 값을 65로 둔다. 탐색 노드의 free/occupied 판정 기준도 같은 값에 맞춘다.
+- `nav2_bringup`의 `slam:=True`는 SLAM Toolbox만 실행한다. 지도 작성 중 Nav2를 쓸 때는 `turtlebot3_manipulation_bringup/launch/slam_navigation.launch.py`로 Cartographer와 Nav2(AMCL·map_server 없음)를 함께 띄운다.
 - 현재 설정은 `max_range=3.5` m(TurtleBot3 기본값), `use_imu_data=false`다. LDS-03은 12 m까지 측정하므로 시험 공간 크기에 맞춰 조정한다.
 - 프로세스를 다시 시작하면 지도가 초기화되므로 주기적으로 `.pbstream`을 저장한다.
 
@@ -768,13 +768,13 @@ Humble과 Jazzy는 테스트된 배포판이며, Lyrical 등 다른 네이티브
 - [ ] ROS 2 Lyrical 전체 설치 및 빌드 상태
 - [ ] LDS-03 드라이버의 Lyrical 빌드
 - [ ] RealSense ROS Wrapper의 Lyrical 빌드
-- [ ] Isaac Sim 6.x와 Lyrical Bridge
+- [x] Isaac Sim 6.1과 Lyrical 연결 (별도 브리지 없이 Isaac Python 프로세스가 Lyrical `rclpy`를 직접 사용. LogiCat `robot.launch.py mode:=isaac`로 주행·팔 확인)
 - [ ] Waffle Pi 실제 토픽 및 TF 이름
 - [ ] OpenMANIPULATOR-X의 현재 ROS 2 제어 패키지 호환성
 - [ ] 전체 로봇 URDF 통합
-- [ ] Cartographer LogiCat 이식 및 실제 구동 (`waffle_mpx`에서 Isaac 6.1로 지도 작성까지 확인, 실물 미확인)
+- [ ] Cartographer 실제 구동 (LogiCat 이식·빌드와 `slam_navigation.launch.py` 기동은 확인. `waffle_mpx`에서 Isaac 6.1로 지도 작성까지 확인, 실물 미확인)
 - [ ] Nav2 실제 구동
-- [ ] Frontier 탐색 구현
+- [ ] Frontier 탐색 구현 (explore_lite로 Isaac 프로젝트 3 공통 맵 LiDAR 전용 탐색 완료, 2026-12-01. 실물 미확인)
 - [ ] 객체 인식 모델 선정
 - [ ] 물체 파지 파이프라인
 
