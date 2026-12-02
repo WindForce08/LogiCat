@@ -1,6 +1,6 @@
-# LogiCat 작업 인수인계 (2026-12-02 오전 기준)
+# LogiCat 작업 인수인계 (2026-12-02 저녁 기준)
 
-다음 작업자(사람 또는 코딩 에이전트)가 이 문서만 읽고 이어갈 수 있게 정리했습니다. 실행 명령은 [README.md](../README.md), SLAM·탐색 설계와 근거는 [slam정리.md](slam정리.md)에 있습니다.
+다음 작업자(사람 또는 코딩 에이전트)가 이 문서만 읽고 이어갈 수 있게 정리했습니다. 실물 실행 명령과 설정은 [자율주행 실행 가이드](자율주행_실행가이드.md), Isaac 실행은 [README.md](../README.md), SLAM·탐색 설계와 근거는 [slam정리.md](slam정리.md)에 있습니다.
 
 - 2026-12-01: [업무일지_2026-12-01.md](업무일지_2026-12-01.md). 본문은 저녁 실물 Auto SLAM(시도별 결과, 문제 16개와 해결, 기록 위치), 부록 A는 낮 작업 상세(타임라인, 측정값, 근거 자료 색인), 부록 B는 Codex 인계 프롬프트
 - 2026-12-02: [업무일지_2026-12-02.md](업무일지_2026-12-02.md), 수치 결과는 [분석결과_auto_slam.md](분석결과_auto_slam.md)
@@ -8,15 +8,23 @@
 
 ## 1. 목표와 현재 단계
 
-TurtleBot3 Waffle Pi + OpenMANIPULATOR-X 로봇이 LiDAR만으로 미로(프로젝트 3 공통 맵)를 자율 탐색해 지도를 만들고(Auto SLAM), 이후 물품 집기 미션으로 넘어가는 것이 목표입니다. 집기 쪽 VLA 방식과 모델은 아직 정하지 않았습니다. 이전 모델 관련 코드는 지웠고, 조사 문서는 `docs/archive/deferred-ai/`에 있습니다.
+**미션(2026-12-02 사용자):**
+- 실물 미로(약 2 × 2.3 m 방, 좌우 벽에서 짧은 칸막이 하나씩) 바닥의 무작위 위치에 물체 3개가 있습니다.
+- 로봇이 그 물체를 집어 알맞은 재활용함에 넣습니다. 재활용함 위치는 아직 정하지 않았습니다.
+- 2026-12-03에 RealSense D435를 그리퍼에 달아 카메라로 물체를 인식합니다.
+- 줍기와 분리배출은 VLM/VLA로 할 예정입니다(방식과 모델 미정).
+- 주행과 SLAM은 LiDAR만 씁니다.
+- Isaac 프로젝트 3 공통 맵(4.5 × 6.4 m)은 미션 지도가 아니고, SLAM·탐색 시험용입니다.
 
 | 항목 | 상태 |
 |---|---|
-| Isaac 공통 맵 Auto SLAM | **완료.** 실물 설정(3 cm, 0.08 m/s, 0.4 rad/s)으로 완주. 결과는 5절 |
-| 실물 Nav2 주행 (Pi에서 제어) | **성공.** 0.6 m 목표에 37.8 cm 이동, 오류 0 |
-| 실물 Auto SLAM | **탐색 1회 완료, 지도 품질 미달**(2 cm, 0.1/0.8 설정). 원인을 고친 설정으로는 아직 끝까지 못 돌림(배터리 방전) |
-| 배터리 감시, 원본 녹화 | 2026-12-02에 추가. bringup에서 `/battery_state` 확인, 녹화는 mock으로 확인 |
-| 1 cm 지도 | 후처리 방식과 용도를 팀장님께 확인 중. 업무일지 8절 |
+| 실물 Auto SLAM | **완료(12-02 2회).** 36~37 s, 목표 실패 0. 이중 벽이 사라짐, 두 지도가 벽 칸 95 %에서 3 cm 안으로 일치 |
+| 실물 목표 주행 | 12-02 오후 11회 중 8회 성공. 실패는 시계 어긋남, Wi-Fi 좌표 지연, 벽 앞 마지막 맞춤 |
+| 갑작스런 장애물 | 상자 1회(오후): 여유 4.3 cm에서 멈춤(MPPI가 멈춤, 충돌 감시 미작동). 저녁 8자 2바퀴 주행 중 상자를 놓았고 **잘 비켜 감**(사용자 확인) |
+| 경유점 반복 주행 | `nav_loop.py`. 8자 경로(한 바퀴 5.24 m) 2바퀴 + 시작 자세 복귀. loop3는 17구간 완주와 상자 회피(사용자 확인). loop5는 좁은 틈에 끼어 중단(이전 상자가 지도에 남음). 시작 자세 복귀 4.3~5.4 cm, 4.8~5.6° |
+| 최적화(12-02 저녁) | `map → odom` 50 Hz(Pi 수신 −38 %), RealSense 기본 끔, 바퀴 명령 반올림 |
+| 센서 보정 | 바퀴 odom이 회전을 약 4.2 % 많게 잼(녹화 분석). **회전 보정은 팀에서 진행 중.** LiDAR 장착 위치 약 3 cm 차이 의심(줄자 확인 필요) |
+| 1 cm 지도 | 후처리 방식과 용도를 팀장님께 확인 중. 12-01 업무일지 8절 |
 
 ## 2. 환경
 
@@ -26,7 +34,7 @@ TurtleBot3 Waffle Pi + OpenMANIPULATOR-X 로봇이 LiDAR만으로 미로(프로�
 | 작업 공간 | `~/GIT/LogiCat` (저장소 = colcon 작업 공간 루트). `colcon build --symlink-install --cmake-args -DBUILD_TESTING=OFF` |
 | Isaac Sim 6.1 | `~/pa-course/.venv-isaacsim/bin/python` (실행 시 `PYTHONPATH=$PYTHONPATH:/usr/lib/python3/dist-packages`) |
 | Isaac Lab | `~/pa-course/IsaacLab-6.1/.venv/bin/python` (`--headless` 옵션 없음, 기본이 창 없음) |
-| Pi | Raspberry Pi 4, Ubuntu 26.04, `ssh windforce08@windforce08-rbp4.local`(키 인증, sudo는 비밀번호 필요). **주소가 재부팅마다 바뀔 수 있음**: 12-01 10.2.150.217, 12-02 10.2.150.188. `getent hosts windforce08-rbp4.local`로 확인. 전원을 끌 때는 `sudo shutdown -h now`(비밀번호 필요) 뒤 LED가 멈추면 스위치를 끔 |
+| Pi | Raspberry Pi 4, Ubuntu 26.04, `ssh windforce08@windforce08-rbp4.local`(키 인증, sudo는 비밀번호 필요). **주소가 재부팅마다 바뀔 수 있음**: 12-01 10.2.150.217, 12-02 .188 → .240. `getent hosts windforce08-rbp4.local`로 확인. 켠 직후 1분쯤은 이름이 안 잡힘. 전원을 끌 때는 `sudo shutdown -h now`(비밀번호 필요) 뒤 LED가 멈추면 스위치를 끔 |
 | Pi 작업 공간 | `~/LogiCat`: 패키지 7개(로봇 5개 + `explore_lite`, `explore_lite_msgs`; Nav2와 `ros2_controllers`는 apt), 실물 도구 5개(`src/tools/dev/`). symlink 빌드라 config, launch, xacro는 src 파일이 바로 쓰임. Cartographer ROS 패키지는 Pi에 없음. `~/waffle_mpx`는 예전 작업 공간으로 **건드리지 않음**. Pi `~/.bashrc`는 waffle_mpx를 불러오므로 LogiCat은 터미널마다 직접 source |
 | OpenCR | ROBOTIS turtlebot3_manipulation 펌웨어, DYNAMIXEL protocol 2.0 ID 200, 모델 0x5000, 버전 5. 팔 자세를 저장하지 않음(전원 켤 때 자리에서 토크만 켬) |
 | 센서 | LDS-03(바닥에서 0.132 m, 0°=정면, 후방 약 ±19°는 팔 받침에 가려 안 보임). **D435는 탈착**: 그리퍼 장착으로 바뀔 예정. `robot.launch.py`는 RealSense를 기본으로 띄우지 않음(`camera:=true`로 켬, 2026-12-02 저녁부터) |
@@ -53,6 +61,24 @@ TurtleBot3 Waffle Pi + OpenMANIPULATOR-X 로봇이 LiDAR만으로 미로(프로�
 - `.../config/explore.yaml`: `potential_scale` 33.3(= 1/해상도), `planner_frequency` 0.25 Hz
 - `src/turtlebot3_manipulation_cartographer/config/turtlebot3_2d.lua`: 서브맵 3 cm. `.../launch/cartographer.launch.py`: `/map` 해상도 기본값 0.03
 - `auto_slam.launch.py`에 `start_cartographer`, `start_nav2`, `start_explore` 인자(Codex). `nl_drive` 제거(Codex)
+
+**수정 (12-02 오후·저녁)**
+- `slam_navigation.launch.py`, `auto_slam.launch.py`: `stop_distance` 인자(충돌 감시 정지 영역, 기본 0), `inflation_radius`·`cost_scaling` 인자(비우면 `nav2.yaml` 값)
+- `nav2.yaml`(20:2x~20:3x): 부풀림 0.7 → 0.35 m, 비용 감소 3.0 → 5.0(상자 5개 미로용). 0.30 m와 MPPI 몸 윤곽 검사(`consider_footprint: true`)도 시도했으나 상자 옆에서 멈추고 주기가 떨어져 중심 검사로 되돌림
+- `src/tools/dev/pi_nav2_load.sh`: `BOXES=1`(상자 5개 지도), 지도 해상도 기본 3 cm
+- `src/turtlebot3_manipulation_cartographer/config/turtlebot3_2d.lua`: `pose_publish_period_sec` 20 ms(50 Hz)
+- `.../bringup/launch/robot.launch.py`: `camera` 인자(기본 false)
+- `src/turtlebot3_manipulation_hardware/src/opencr.cpp`: 바퀴 명령 반올림(`std::lround`)
+- `.../config/behavior_trees/navigate_to_pose_no_backup_replan.xml`(새 파일): 항상 경로를 새로 계산하는 트리. `nav_loop.py`만 요청
+- `src/sim/scene.py`: 이전 변환본(`simulation/converted/`) 지우기
+- 도구(`src/tools/dev/`):
+  - 새로 만듦: `nav_loop.py`, `odom_vs_slam.py`, `obstacle_stop_eval.py`
+  - 고침: `nav_step.py`(목표 시각 0), `speed_sweep.py`(`--rounding`), `speed_fit.py`(`--driver`)
+- 문서:
+  - 새로 만듦: `docs/자율주행_실행가이드.md`. README의 실물 절차를 이 문서로 옮김
+  - 고침: `docs/업무일지_2026-12-01.md`(낮 기록과 Codex 프롬프트를 부록으로 합침), `docs/분석결과_auto_slam.md` 8절(센서 보정 점검)
+  - 지움: `docs/worklog_2026-12-01.md`, `docs/codex_prompt.md`
+- Pi에 반영: `opencr.cpp`(빌드), `robot.launch.py`, 새 트리(bringup 다시 빌드), `nav_loop.py`, `speed_sweep.py`, `nav_step.py`. 체크섬이 PC와 일치합니다.
 
 **외부 소스 로컬 수정**: `src/vendor/revisions.repos`에 저장소별로 기록했고, 패치는 `src/vendor/patches/`에 있습니다. 2026-12-02에 원본 커밋과 비교해서, 패치를 적용하면 지금 사본과 같아지는 것을 확인했습니다.
 - `coin_d4_driver/src/coin_d4_base_handler.cpp`:
@@ -91,6 +117,11 @@ TurtleBot3 Waffle Pi + OpenMANIPULATOR-X 로봇이 LiDAR만으로 미로(프로�
 - **녹화:** 실물 탐색마다 원본(`/scan /odom /tf /tf_static /battery_state`)을 PC에서 녹화. 1 cm 지도는 SLAM을 1 cm로 돌리지 않고 녹화를 후처리하는 방향(방식 확정 전).
 - **팔 자세:** 주행 자세는 실물 bringup 자세 (0, −1.0, 0.7, 0.3) rad. 휴식(접힘) 자세는 OpenCR 측정값 (0.0353, −2.0862, 1.5171, 0.6865).
 - `robot_diagnostics`는 `/cmd_vel`을 보내지 않고 LiDAR 여유, odom, 시각 차이만 출력.
+- **Cartographer `map → odom` 50 Hz:** 200 Hz와 Isaac 결과 차이가 없고, Wi-Fi 부담만 줄어듦.
+- **경유점 주행(`nav_loop.py`):**
+  - 목표 방향은 들어오는 방향으로 줍니다. MPPI `GoalAngleCritic`이 목표 0.5 m 안에서 방향부터 맞추기 때문입니다.
+  - 목표마다 항상 경로를 새로 계산하는 트리를 씁니다.
+  - 복귀는 위치로 간 뒤 제자리에서 방향을 맞춥니다.
 
 ## 5. 검증 결과
 
@@ -109,6 +140,14 @@ TurtleBot3 Waffle Pi + OpenMANIPULATOR-X 로봇이 LiDAR만으로 미로(프로�
 | 녹화 (12-02, mock) | `/tf_static` 포함 기록, `cartographer_rosbag_validate`가 mcap bag을 읽음 |
 
 ## 6. 알려진 문제와 함정
+
+- **Nav2 기본 트리가 새 목표에 이전 경로를 다시 씀:** 0.1~0.6 s 만에 목표 0.7 m 앞에서 "성공"합니다(12-02 19:45~19:47, 3구간). `navigate_to_pose_no_backup_replan.xml`로 해결했습니다. Auto SLAM은 기본 트리를 그대로 씁니다(explore 목표에는 영향이 확인되지 않음).
+- **목표 방향이 진행 방향과 다르면 목표 앞에서 돌아선 뒤 멈춤:** `GoalAngleCritic`이 0.5 m 안에서 작동합니다. 출발점이 첫 목표와 0.5 m 안일 때도 같습니다.
+- **좁은 곳(양옆 0.35 m)에서 360° 회전이 "Collision Ahead"로 중간에 멈춤:** 약 290°까지 돌았습니다(12-02 19:31).
+- **바퀴 odom 회전 약 4.2 % 과대:** "360°" 회전이 실제로는 약 347°입니다. 보정은 팀에서 진행 중입니다.
+- **PC 시계:** systemd-timesyncd가 Wi-Fi가 나쁠 때 받은 값으로 0.19 s 틀어진 적이 있습니다. 실험 전에 PC·Pi 시각 차이를 확인합니다(가이드 1.3절).
+- **움직이는 물체가 SLAM 지도에 남음:** 주행 중 놓았다 치운 상자가 Cartographer 지도에 벽처럼 남아, 다음 주행에서 좁은 틈으로 경로가 잡혔습니다(12-02 loop5). 시험 사이에는 Cartographer를 다시 띄웁니다.
+- **바닥 물체가 LiDAR(0.132 m)에 안 보임:** 종이팩, 누운 페트병이 해당하고 캔은 겨우 걸칩니다. 미션 물체 인식·회피는 카메라로 해야 합니다.
 
 - **Pi 주소가 바뀜:** 공유기 자동 할당이라 재부팅하면 바뀔 수 있음. 옛 주소로 정적 피어를 주면 탐색이 조용히 실패함. 호스트 이름으로 확인.
 - **Wi-Fi:** 품질이 크게 바뀜. 12-01에는 Pi 재부팅 전 평균 611 ms, 재부팅 뒤 25 ms. 실물 제어 루프는 Pi에서 돌림. 양쪽 정적 피어 필수. 지연 원인은 미확인(Pi 절전 모드 의심, `iw`가 없어 확인 못 함). PC에서 처음 토픽을 조회하면 탐색에 수 초가 걸려 "토픽 없음"이 나올 수 있음.
@@ -146,13 +185,35 @@ TurtleBot3 Waffle Pi + OpenMANIPULATOR-X 로봇이 LiDAR만으로 미로(프로�
 
 ## 8. 다음 작업 (우선순위)
 
-1. **실물 Auto SLAM 끝까지 1회(오늘):** README "실물 Auto SLAM" 절차대로 녹화와 함께 진행합니다. 탐색 1 지도와 비교할 것: 이중 벽, 모서리, 칸막이. 배터리 전압 기록으로 방전 곡선을 얻고 경고 전압을 정합니다. 로봇이 움직이는 단계(bringup, 회전, 탐색)는 사용자 확인 뒤.
-2. **1 cm 지도:** 팀장님 답(방식 B / B+C / A+C, 용도)을 받으면 녹화로 시험합니다(`cartographer_offline_node`, `cartographer_assets_writer`).
-3. **탐색 막바지 문제:** 벽 위 목표를 건너뛰는 explore 수정, 또는 4번 관리 노드로 해결합니다. Isaac 회귀(`run_p3_profile.sh` + `bestfit.py`)로 확인합니다.
-4. **Auto SLAM 관리 노드:** 탐색 종료 원인 판정, 일찍 끝난 탐색 재시작(`explore/resume`), 면적 정체 시 종료, 지도 자동 저장, 배터리 기준 중지(slam정리.md 5.8).
-5. **정리:** 6절의 미해결 경고와 Wi-Fi 지연 원인. 외부 소스를 새로 고치면 `revisions.repos` 주석과 `src/vendor/patches/`도 함께 갱신합니다.
-6. **VLA와 카메라:** 팀 회의에서 미션, VLA 사용 방식, 모델, 추론 위치를 정합니다. 그리퍼 카메라를 반영할 곳: URDF(그리퍼 링크에 마운트·질량), `scene.py` 카메라(지금은 고정 관절만 따라가 계산하므로, 카메라 프림을 그리퍼 링크에 직접 붙여야 함), `robot.launch.py` RealSense, MoveIt 충돌 모델, 팔 부하.
-7. **커밋:** 사용자 요청 시. 변경이 많아 드라이버, 설정, 시뮬레이션, 도구, 문서로 나누는 것을 권합니다.
+1. **D435 그리퍼 장착(2026-12-03)과 카메라 물체 인식:**
+   - 반영할 곳: URDF(그리퍼 링크에 마운트·질량), `scene.py` 카메라(그리퍼 링크에 직접 붙임), MoveIt 충돌 모델, 팔 부하
+   - bringup에 `camera:=true`
+   - 바닥 물체를 Nav2 장애물로 넣을지 정함(LiDAR에 안 보임)
+2. **VLM/VLA 줍기·분리배출:** 방식과 모델, 추론 위치(PC/Pi)를 정합니다. 재활용함 위치도 정해야 합니다.
+3. **센서 보정 마무리:**
+   - 회전 보정 결과를 받으면 `odom_vs_slam.py`로 360° 회전 비율이 1에 가까운지 확인
+   - 줄자로 LiDAR 위치 재기(URDF x = −0.024 m)
+   - 멀티미터로 배터리 전압 비교
+4. **상자 5개 배치 시험(사용자 계획):**
+   - 안전거리를 좁혀 두었습니다: `nav2.yaml` 부풀림 0.35 m, 비용 감소 5.0, MPPI 중심 검사.
+   - 0.30 m에 몸 윤곽 검사를 켠 설정은 실물에서 상자 옆에 끼어 멈췄고 제어 주기가 떨어져 되돌렸습니다(12-02 20:2x).
+   - 12-02 저녁 배치에서는 8자 고리가 없었습니다. 아래와 위가 0.54 m 틈 하나로만 이어지고, 다른 틈은 0.40 m였습니다.
+   - loop7 결과: 가운데 틈을 지나 위쪽 왼쪽 끝까지는 갔지만, 여유 0.30 m인 곳에서 제자리 회전을 못 해 멈췄습니다.
+   - **사용자: 물리적으로는 지나갈 수 있는데 못 감. 12-03에 고칠 것:**
+     - 진척 판정: `SimpleProgressChecker`(20 s에 0.5 m)는 제자리 회전을 진척으로 치지 않습니다. 회전도 세는 `PoseProgressChecker` 또는 조정
+     - 좁은 곳 회전: MPPI CostCritic 가중치·부풀림 비용, Rotation Shim 컨트롤러 검토
+     - 경유점 도착 방향 허용 넓히기
+     - 출발·복귀점은 제자리에서 돌 수 있는 곳(여유 0.35 m 이상)
+     - 근거: `simulation/records/2026-12-02/obstacle_loop/run_log.md`, 녹화 `loop6`, `loop7`
+   - 시험 사이에 Cartographer를 다시 띄웁니다(상자가 지도에 남음).
+   - 빈 미로 Auto SLAM은 0.7 m로 검증했습니다. 필요하면 `inflation_radius:=0.7 cost_scaling:=3.0`으로 되돌립니다.
+5. **논문용 남은 실험:**
+   - 실물 미로 실측
+   - 수정 후 Auto SLAM 3회 이상
+   - 장애물 정지 시험(T2·T3, 시험계획). 오늘 8자 주행 녹화 `loop3`, `loop5`에서 장애물이 나타난 시각과 우회 경로를 분석
+6. **1 cm 지도:** 팀장님 답을 받으면 녹화로 시험
+7. **탐색 막바지 문제:** 벽 위·벽 밖 경계를 건너뛰는 explore 수정, 또는 관리 노드
+8. **커밋:** 요청 시(12-02 저녁에 `ef72830 first commit`이 추가됨. 그 뒤 변경은 미커밋). 변경이 많아 드라이버, 설정, 시뮬레이션, 도구, 문서로 나누는 것을 권합니다.
 
 ## 9. 실물 안전 규칙
 
